@@ -39,6 +39,13 @@ jobs:
       - name: Build debug APK
         run: ./gradlew assembleDebug --stacktrace 2>&1 | tee build.log
 
+      - name: Locate APK
+        if: always()
+        shell: bash
+        run: |
+          find app/build/outputs -type f 2>/dev/null | head -20 | while IFS= read -r f; do echo "::notice::OUTPUT=$f"; done
+          find . -name "*.apk" -type f 2>/dev/null | head -20 | while IFS= read -r f; do echo "::notice::APK=$f"; done
+
       - name: Report build error
         if: failure()
         shell: bash
@@ -54,5 +61,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: dahua-lsposed-qiandao-debug
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/**/*.apk
           if-no-files-found: error
