@@ -24,15 +24,15 @@ import java.util.Locale
 /**
  * LSPosed 模块入口类，类名需与 assets/xposed_init 保持一致。
  *
- * 当前为「探测版」：目标 App（360 加固）启动后，从运行时 ClassLoader 中枚举
- * 已加载的 DEX 类，把与签到/积分/任务相关的类名、方法签名写到日志文件，
- * 便于确定真实的 Hook 目标；同时记录打开过的 Activity 名。
+ * 两级排查模式（默认极简，避免一上来就触发加固反 Hook 检测）：
+ *  - 默认：只写「模块已注入」日志，不 Hook 任何方法。
+ *  - 开启完整 DEX 探测：在以下任一位置创建空文件 ENABLE_PROBE 后重启大华云商：
+ *      /sdcard/log/ENABLE_PROBE
+ *      /sdcard/Android/data/com.bocai.dahuatech/files/lsposed/ENABLE_PROBE
+ *      /data/user/0/com.bocai.dahuatech/files/lsposed/ENABLE_PROBE
  *
- * 日志位置（按优先级尝试，优先使用第一个成功的）：
- *   1. /sdcard/log/lsposed_yyyyMMdd.log  和  /sdcard/log/lsposed.log
- *   2. /sdcard/Android/data/com.bocai.dahuatech/files/lsposed/lsposed_yyyyMMdd.log
- *   3. /data/user/0/com.bocai.dahuatech/files/lsposed/lsposed_yyyyMMdd.log
- * 无论文件是否写成，都会同步输出到 LSPosed 管理器日志（XposedBridge.log）。
+ * 完整探测会从运行时 ClassLoader 枚举已加载 DEX 类，输出与签到/积分/任务相关的
+ * 类名与方法签名，并记录打开过的 Activity，日志文件写向 /sdcard/log/。
  */
 class MainHook : IXposedHookLoadPackage {
 
@@ -52,16 +52,27 @@ class MainHook : IXposedHookLoadPackage {
     private val maxClasses = 400
     private val maxMethodsPerClass = 60
 
+    private val logDirs = listOf(
+        "/sdcard/log",
+        "/sdcard/Android/data/$targetPkg/files/lsposed",
+        "/data/user/0/$targetPkg/files/lsposed"
+    )
+
     private fun dateTag(): String = SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date())
     private fun nowTime(): String = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault()).format(Date())
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
         if (lpparam.packageName != targetPkg) return
 
-        DhLog.i("$tag -> loaded: ${lpparam.packageName}, pid=${Process.myPid()}")
+        DhLog.i("$tag -> loaded: ${lpparam.packageName}, pid=${Process.myPid()}, time=${nowTime()}")
         try {
             initLogFile()
-            DhLog.i("$tag ===== 探测会话开始 (${nowTime()}) =====")
+            val probe = probeEnabled()
+            DhLog.i("$tag -> 运行模式: ${if (probe) "完整 DEX 探测" else "极简注入自检（未启用探测）"}")
+            if (!probe) {
+                DhLog.i("$tag -> 若 App 能正常打开，请创建 /sdcard/log/ENABLE_PROBE 后重启 App 开启探测")
+                return
+            }
             DhLog.i("$tag -> classLoader=${lpparam.classLoader.javaClass.name}")
             hookApplication(lpparam)
             hookActivity()
@@ -71,18 +82,15 @@ class MainHook : IXposedHookLoadPackage {
         }
     }
 
+    /** 检查开关文件是否存在 */
+    private fun probeEnabled(): Boolean =
+        logDirs.any { File(it, "ENABLE_PROBE").exists() }
+
     /** 选择可写的日志路径；同时维护带日期的归档文件和固定的 lsposed.log */
     private fun initLogFile() {
-        val date = dateTag()
-        val datedName = "lsposed_$date.log"
-        val candidates = listOf(
-            "/sdcard/log",
-            "/storage/emulated/0/log",
-            "/sdcard/Android/data/$targetPkg/files/lsposed",
-            "/data/user/0/$targetPkg/files/lsposed"
-        )
+        val datedName = "lsposed_${dateTag()}.log"
         val tried = mutableListOf<String>()
-        for (dir in candidates) {
+        for (dir in logDirs) {
             try {
                 val folder = File(dir)
                 if (!folder.exists() && !folder.mkdirs()) {
