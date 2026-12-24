@@ -4,8 +4,6 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.Process
 import de.robv.android.xposed.IXposedHookLoadPackage
 import de.robv.android.xposed.XC_MethodHook
@@ -127,14 +125,14 @@ class MainHook : IXposedHookLoadPackage {
                 override fun afterHookedMethod(param: XC_MethodHook.MethodHookParam) {
                     val context = param.thisObject as Context
                     DhLog.i("$tag -> Application.onCreate: ${context.packageName}, loader=${context.classLoader.javaClass.name}")
-                    // 延迟一点，等 360 壳完成 DEX 解密与 ClassLoader 替换
-                    Handler(Looper.getMainLooper()).postDelayed({
+                    // 目标 App 存在反注入检测，进程可能只存活 2~4 秒，必须立即扫描，不能延迟
+                    if (context.packageName == targetPkg) {
                         try {
                             scanDexClasses(context.classLoader)
                         } catch (t: Throwable) {
                             DhLog.e("$tag -> scanDexClasses failed: ${t.javaClass.name}: ${t.message}")
                         }
-                    }, 2500L)
+                    }
                 }
             }
         )
