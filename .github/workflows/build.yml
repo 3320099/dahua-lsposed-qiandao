@@ -10,6 +10,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
@@ -67,3 +69,14 @@ jobs:
           name: dahua-lsposed-qiandao-debug
           path: app/build/outputs/**/*.apk
           if-no-files-found: error
+
+      - name: Publish to Releases
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.0
+          name: 大华云商签到模块 v0.1.0
+          body: LSPosed 签到模块自动构建产物（debug 签名，适用于 Android 11+）
+          files: app/build/outputs/apk/debug/app-debug.apk
+          make_latest: true
+          token: ${{ secrets.GITHUB_TOKEN }}
