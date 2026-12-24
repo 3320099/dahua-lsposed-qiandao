@@ -37,7 +37,18 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
+        run: ./gradlew assembleDebug --stacktrace 2>&1 | tee build.log
+
+      - name: Report build error
+        if: failure()
+        shell: bash
+        run: |
+          LINE=$(grep -n -m 1 -E "^\* What went wrong:|^e: |^FAILURE:" build.log | cut -d: -f1)
+          if [ -n "$LINE" ]; then
+            sed -n "${LINE},$((LINE+10))p" build.log | while IFS= read -r line; do echo "::error::${line}"; done
+          else
+            tail -n 15 build.log | while IFS= read -r line; do echo "::error::${line}"; done
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
